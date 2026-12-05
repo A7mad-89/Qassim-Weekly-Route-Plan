@@ -23,7 +23,7 @@ h2{font-size:clamp(18px,4.6vw,28px);font-weight:800;color:var(--promoterColor);m
 .dayBtn .dayName{display:block;font-size:12px;font-weight:800;}
 .dayBtn .dateText{display:block;font-size:11px;font-weight:750;opacity:.9;margin-top:3px;}
 .dayBtn[aria-expanded=true]{outline:3px solid #147CFF;outline-offset:2px}.dayBtn.sun{background:var(--sun)}.dayBtn.mon{background:var(--mon)}.dayBtn.tue{background:var(--tue)}.dayBtn.wed{background:var(--wed);color:#fff;-webkit-text-stroke:.65px #B5C1C1;text-shadow:.65px 0 0 #B5C1C1,-.65px 0 0 #B5C1C1,0 .65px 0 #B5C1C1,0 -.65px 0 #B5C1C1}.dayBtn.thu{background:var(--thu)}.dayBtn.fri{background:var(--fri)}.dayBtn.sat{background:var(--sat)}
-.panel{margin:0 0 10px;max-width:100%;background:var(--panelBg);padding:12px 14px;border-radius:10px;text-align:left}.row{margin:4px 0;line-height:1.42;font-size:clamp(15px,3.8vw,17px);overflow-wrap:anywhere}.label{font-weight:800;margin-right:6px}a{color:var(--link);font-weight:700;text-decoration:none}.schedulePeople{margin-top:13px;border-top:1px solid rgba(70,135,138,.25);padding-top:5px}.schedulePerson{display:flex;flex-direction:column;gap:4px;padding:9px 0}.schedulePerson+.schedulePerson{border-top:1px dashed rgba(70,135,138,.30)}.schedulePerson strong{font-size:15px;color:var(--promoterColor)}.detailShift{font-size:13px;font-weight:700}.isOff .detailShift,.isAway .detailShift{color:var(--muted)}.dayOffText{color:#E67E22;font-weight:900}
+.panel{margin:0 0 10px;max-width:100%;background:var(--panelBg);padding:12px 14px;border-radius:10px;text-align:left}.row{margin:4px 0;line-height:1.42;font-size:clamp(15px,3.8vw,17px);overflow-wrap:anywhere}.label{font-weight:800;margin-right:6px}a{color:var(--link);font-weight:700;text-decoration:none}.schedulePeople{margin-top:13px;border-top:1px solid rgba(70,135,138,.25);padding-top:5px}.schedulePerson{display:flex;flex-direction:column;gap:4px;padding:9px 0}.schedulePerson+.schedulePerson{border-top:1px dashed rgba(70,135,138,.30)}.schedulePerson strong{font-size:15px;color:var(--promoterColor)}.detailShift{font-size:13px;font-weight:700}.isOff .detailShift,.isAway .detailShift{color:var(--muted)}.dayOffText{color:#E67E22;font-weight:900}.leaveStatusText{font-weight:900}.coveringText{color:#147CFF;font-weight:900;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
 .footer{text-align:center;margin:25px 0 0;font-size:11px;color:var(--muted)}.feedNotice{color:#a76021;font-weight:800}.feedNotice[hidden]{display:none}html[data-theme=dark]{--pageBg:#0b1220;--panelBg:rgba(255,255,255,.10);--text:#f2f5f9;--muted:#b8c0cc;--link:#7fb7ff}.dark .categoryBox{border-color:rgba(127,183,255,.38)}html[data-theme=dark] .themeToggle{color:#fff;background:rgba(18,18,18,.72)}html[data-theme=dark] .brStatusTable{background:rgba(255,255,255,.06)}
 @media(max-width:420px){.days{gap:8px}.dayBtn{font-size:13px;padding:10px 0;border-radius:24px}.categoryBox{padding:5px 10px 12px;border-radius:18px;margin:16px 0}.brStatusCard{padding:0 2px}.brStatusTable th,.brStatusTable td{padding:8px 7px;font-size:12px}.pairedRep+.pairedRep{margin-top:20px}}
 </style></head><body><div class="wrap"><div class="topbar"><button class="themeToggle" type="button" id="themeToggle">Dark Mode 🌙</button></div>
@@ -141,10 +141,19 @@ function draw(){const [y,m]=ym();const wd=dateObj.getDay();document.querySelecto
    out+='</div>';
    const rows=s.people.map(x=>{
      const p=x.p, state=effectiveShift(p,wd), sch=state.shift;
-     if(state.leave)return `<div class="schedulePerson isAway"><strong>${safe(p.name)}</strong><span class="detailShift">${safe(state.leave.type)}</span></div>`;
+     if(state.leave)return `<div class="schedulePerson isAway"><strong>${safe(p.name)}</strong><span class="leaveStatusText ${statusOf(p,wd).klass}">${safe(state.leave.type)}</span></div>`;
      if(sch&&(String(sch[0])===s.id||mohsenOnly))
        return `<div class="schedulePerson"><strong>${safe(p.name)}</strong><span class="detailShift">${safe(sch[3])} shift · ${safe(sch[1])} – ${safe(sch[2])}</span></div>`;
-     if(sch)return `<div class="schedulePerson isAway"><strong>${safe(p.name)}</strong><span class="detailShift">Assigned to ${safe(posMap(sch[0])[0])} on ${DAYNAMES[wd]}</span></div>`;
+      if(sch){
+        // A temporary approved transfer is marked as coverage only at the rep's usual site.
+        // When the selected day is a weekly off-day, fall back to their first scheduled site.
+        const usual=state.normal||Object.values(normalizedSchedule(p))[0]||null;
+        const isCovering=Boolean(state.change)&&usual&&String(usual[0])===s.id&&String(sch[0])!==s.id;
+        const detail=isCovering
+          ? `<span class="coveringText">Covering: ${safe(posMap(sch[0])[0])}</span>`
+          : `<span class="detailShift">Assigned to ${safe(posMap(sch[0])[0])} on ${DAYNAMES[wd]}</span>`;
+        return `<div class="schedulePerson isAway"><strong>${safe(p.name)}</strong>${detail}</div>`;
+      }
      return `<div class="schedulePerson isOff"><strong>${safe(p.name)}</strong><span class="dayOffText">Day Off</span></div>`;
    }).join('');
    out+=`<div class="panel show">${mohsenOnly&&!mohsenShift?'':`<div class="row"><span class="label">POS Name:</span>${safe(pos[0])}</div><div class="row"><span class="label">Unicode:</span>${safe(pos[1])}</div>${pos[2]?`<div class="row"><a href="${safe(pos[2])}" target="_blank" rel="noopener noreferrer">Open Google Maps</a></div>`:''}`}<div class="schedulePeople">${rows}</div></div></section>`;
