@@ -131,7 +131,9 @@ function draw(){const [y,m]=ym();const wd=dateObj.getDay();document.querySelecto
    const mohsenShift=mohsenOnly?(mohsenState.shift||mohsenState.normal):null;
    const pos=posMap(mohsenShift?mohsenShift[0]:s.id);
    out+=`<section class="promoter posGroup" data-pos="${safe(s.id)}"><h2>`;
-   for(const x of s.people){
+   // Permanent roster only in large headers; temporary covering staff remain in the daily details.
+   const mainHeadingPeople=s.people.filter(x=>x.p.name==="Mohsen Farhan Ayoob" || Object.values(normalizedSchedule(x.p)).some(a=>String(a[0])===String(s.id)));
+   for(const x of mainHeadingPeople){
      const shift=effectiveShift(x.p,wd).shift;
      const heading=mohsenOnly&&shift?{start:shift[1],end:shift[2],type:shift[3]}:x;
      out+=`<span class="pairedRep">${safe(x.p.name)} <span class="shiftRole">(${heading.type==='Day'?'Day':'Night'})</span><span class="shiftTime">From ${safe(heading.start)} to ${safe(heading.end)}</span></span>`;
