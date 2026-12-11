@@ -41,7 +41,7 @@ const DAYSHORT=['SUN','MON','TUE','WED','THU','FRI','SAT'];
 const DAYCLASS=['sun','mon','tue','wed','thu','fri','sat'];
 let DATA=FALLBACK, isLive=false, dateObj=null, siteSelection={};
 function safe(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function minutes(s){const m=String(s||'').match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);if(!m)return 9999;let h=+m[1]%12;if(m[3].toUpperCase()==='PM')h+=12;return h*60+(+m[2]);}
+function minutes(s){const m=String(s||'').match(/(\d{1,2}):(\d{2})\s*(AM|PM)?/i);if(!m)return 9999;let h=m[3]?+m[1]%12:+m[1];if(m[3]?.toUpperCase()==='PM')h+=12;return h*60+(+m[2]);}
 function ym(d=DATA){const m=String(d.displayedMonth||'2026-12').match(/^(\d{4})-(\d{2})$/);return m?[+m[1],+m[2]]:[2026,12];}
 function targetDay(){const [y,m]=ym();const today=new Date();const t=new Date(today.toLocaleString('en-US',{timeZone:'Asia/Riyadh'}));const day=t.getFullYear()===y&&t.getMonth()+1===m?t.getDate():1;return new Date(y,m-1,day);}
 function dateInputValue(){const d=dateObj;return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -64,6 +64,9 @@ function changeFor(p,iso=dateInputValue()){
     c.date===iso && c.status==='Active');
   return matches.length?matches[matches.length-1]:null;
 }
+function eligible(p){return !p.workStartDate || p.workStartDate<=dateInputValue();}
+function statusColor(label){const c=DATA.statusColors?.[String(label).trim().toLowerCase()];return /^#[0-9a-f]{6}$/i.test(c||'')?c:'';}
+function colorStyle(label){const c=statusColor(label);return c?` style="color:${c}"`:'';}
 function effectiveShift(p,wd){
   const normal=normalizedSchedule(p)[String(wd)]||null;
   const leave=leaveFor(p);
@@ -73,7 +76,7 @@ function effectiveShift(p,wd){
     const code=String(change.posCode||normal?.[0]||'');
     const start=String(change.start||normal?.[1]||'');
     const end=String(change.end||normal?.[2]||'');
-    const type=normal?.[3]||(minutes(start)<16*60?'Day':'Night');
+    const type=change.shiftType||(start===normal?.[1]?normal[3]:(minutes(start)<16*60?'Day':'Night'));
     // Invalid/partial overrides cannot invent work; retain the baseline if needed.
     if(code&&start&&end)return {shift:[code,start,end,type],normal,leave:null,change};
   }
@@ -86,7 +89,7 @@ function group(){
     if(!sites.has(id))sites.set(id,{id,people:new Map()});
     sites.get(id).people.set(p.name,p);
   }
-  DATA.people.forEach(p=>{
+  DATA.people.filter(eligible).forEach(p=>{
     const shifts=Object.values(normalizedSchedule(p));
     // Preserve Mohsen's single section with the venue switching by selected date.
     (p.name==='Mohsen Farhan Ayoob'?shifts.slice(0,1):shifts).forEach(a=>add(a[0],p));
@@ -99,10 +102,8 @@ function group(){
       const today=effectiveShift(p,dateObj.getDay());
       const current=today.shift&&String(today.shift[0])===s.id?today.shift:null;
       const baseline=baselineAtPos(p,s.id);
-      return current?
-        {start:current[1],end:current[2],type:current[3],min:minutes(current[1]),p}:
-        {...baseline,p};
-    }).sort((a,b)=>a.min-b.min||a.p.name.localeCompare(b.p.name));
+      return {...baseline,p};
+    }).sort((a,b)=>(a.type==='Day'?0:1)-(b.type==='Day'?0:1)||a.min-b.min||a.p.name.localeCompare(b.p.name));
     const cats=people.map(x=>categoryOf(x.p));
     const cat=cats.includes('BR/DS')?'BR/DS':cats.find(Boolean)||'DS (GT/TB/SIS)';
     return {...s,people,cat,title:posMap(s.id)[0]};
@@ -123,7 +124,7 @@ function statusOf(p,wd){
 function dateDisplay(){return dateObj.toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});}
 function draw(){const [y,m]=ym();const wd=dateObj.getDay();document.querySelector('.titleLine2').textContent=`(${dateObj.toLocaleDateString('en-GB',{month:'long',year:'numeric'})})`;
  document.getElementById('brStatusDate').textContent=dateDisplay();document.getElementById('activeBRBadge').querySelector('.activeDate').textContent=dateObj.toLocaleDateString('en-GB',{day:'2-digit',month:'short'});
- const working=DATA.people.filter(p=>statusOf(p,wd).label==='Active');document.getElementById('activeBRBadge').querySelector('.activeCount').textContent=working.length;
+ const working=DATA.people.filter(eligible).filter(p=>statusOf(p,wd).label==='Active');document.getElementById('activeBRBadge').querySelector('.activeCount').textContent=isLive?working.length:'—';
  const grouped=group(),wrap=document.getElementById('siteGroups');let cur=null,out='';
  for(const s of grouped){if(cur!==s.cat){if(cur!==null)out+='</div>';cur=s.cat;out+=`<div class="categoryBox"><div class="sectionBadge">${safe(cur)}:</div><hr class="divider"/>`;}
    const mohsenOnly=s.people.length===1&&s.people[0].p.name==='Mohsen Farhan Ayoob';
@@ -135,7 +136,7 @@ function draw(){const [y,m]=ym();const wd=dateObj.getDay();document.querySelecto
    const mainHeadingPeople=s.people.filter(x=>x.p.name==="Mohsen Farhan Ayoob" || Object.values(normalizedSchedule(x.p)).some(a=>String(a[0])===String(s.id)));
    for(const x of mainHeadingPeople){
      const shift=effectiveShift(x.p,wd).shift;
-     const heading=mohsenOnly&&shift?{start:shift[1],end:shift[2],type:shift[3]}:x;
+     const heading=x;
      out+=`<span class="pairedRep">${safe(x.p.name)} <span class="shiftRole">(${heading.type==='Day'?'Day':'Night'})</span><span class="shiftTime">From ${safe(heading.start)} to ${safe(heading.end)}</span></span>`;
    }
    out+='</h2><div class="days">';
@@ -143,7 +144,7 @@ function draw(){const [y,m]=ym();const wd=dateObj.getDay();document.querySelecto
    out+='</div>';
    const rows=s.people.map(x=>{
      const p=x.p, state=effectiveShift(p,wd), sch=state.shift;
-     if(state.leave)return `<div class="schedulePerson isAway"><strong>${safe(p.name)}</strong><span class="leaveStatusText ${statusOf(p,wd).klass}">${safe(state.leave.type)}</span></div>`;
+     if(state.leave)return `<div class="schedulePerson isAway"><strong>${safe(p.name)}</strong><span class="leaveStatusText ${statusOf(p,wd).klass}"${colorStyle(state.leave.type)}>${safe(state.leave.type)}</span></div>`;
      if(sch&&(String(sch[0])===s.id||mohsenOnly))
        return `<div class="schedulePerson"><strong>${safe(p.name)}</strong><span class="detailShift">${safe(sch[3])} shift · ${safe(sch[1])} – ${safe(sch[2])}</span></div>`;
       if(sch){
@@ -152,18 +153,18 @@ function draw(){const [y,m]=ym();const wd=dateObj.getDay();document.querySelecto
         const usual=state.normal||Object.values(normalizedSchedule(p))[0]||null;
         const isCovering=Boolean(state.change)&&usual&&String(usual[0])===s.id&&String(sch[0])!==s.id;
         const detail=isCovering
-          ? `<span class="coveringText">Covering: ${safe(posMap(sch[0])[0])}</span>`
+          ? `<span class="coveringText">Temporarily covering: ${safe(posMap(sch[0])[0])}</span>`
           : `<span class="detailShift">Assigned to ${safe(posMap(sch[0])[0])} on ${DAYNAMES[wd]}</span>`;
         return `<div class="schedulePerson isAway"><strong>${safe(p.name)}</strong>${detail}</div>`;
       }
-     return `<div class="schedulePerson isOff"><strong>${safe(p.name)}</strong><span class="dayOffText">Day Off</span></div>`;
+     return `<div class="schedulePerson isOff"><strong>${safe(p.name)}</strong><span class="dayOffText"${colorStyle('Day Off')}>Day Off</span></div>`;
    }).join('');
    out+=`<div class="panel show">${mohsenOnly&&!mohsenShift?'':`<div class="row"><span class="label">POS Name:</span>${safe(pos[0])}</div><div class="row"><span class="label">Unicode:</span>${safe(pos[1])}</div>${pos[2]?`<div class="row"><a href="${safe(pos[2])}" target="_blank" rel="noopener noreferrer">Open Google Maps</a></div>`:''}`}<div class="schedulePeople">${rows}</div></div></section>`;
  }
  if(cur!==null)out+='</div>';
  wrap.innerHTML=out;
  // Three-column daily BR status; show ALL active-roster BRs, never repeat POS names.
- let status='';for(const p of DATA.people){const st=statusOf(p,wd);status+=`<tr><td>${safe(p.name)}</td><td>${st.label==='Active'?safe(st.hours):''}</td><td class="${st.klass}">${safe(st.label)}</td></tr>`;}
+ let status='';for(const p of DATA.people.filter(eligible)){const st=statusOf(p,wd);status+=`<tr><td>${safe(p.name)}</td><td>${st.label==='Active'?safe(st.hours):''}</td><td class="${st.klass}"${colorStyle(st.label)}>${safe(st.label)}</td></tr>`;}
  document.getElementById('brStatusBody').innerHTML=status;
  const note=document.getElementById('feedNotice');note.hidden=isLive;note.textContent=' · Offline snapshot; live data not verified';}
 window.qassimReceive=function(payload){try{if(!payload||!Array.isArray(payload.people)||!payload.pos||!payload.displayedMonth||payload.publishStatus!=='Published'||payload.readyForPublish!==true)throw new Error('Feed is not a published snapshot');DATA=payload;isLive=true;const [y,m]=ym();dateObj=(dateObj&&dateObj.getFullYear()===y&&dateObj.getMonth()+1===m)?dateObj:targetDay();draw();}catch(e){document.getElementById('feedNotice').textContent=' · Feed not approved; using offline preview';}};
